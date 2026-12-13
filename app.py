@@ -248,7 +248,7 @@ def _render_tab_create() -> None:
                 preset["button_label"],
                 key=f"preset_btn_{key}",
                 help=preset["help"],
-                use_container_width=True,
+                width="stretch",
                 type="primary" if key == "tc1" else "secondary",
             ):
                 _apply_preset_to_session(preset)
@@ -411,7 +411,7 @@ def _render_tab_results() -> None:
         task_df = pd.DataFrame(tasks)[
             ["task_id", "agent_name", "task_description", "task_status", "output"]
         ]
-        st.dataframe(task_df, use_container_width=True, hide_index=True)
+        st.dataframe(task_df, width="stretch", hide_index=True)
     else:
         st.info("No tasks recorded for this project.")
 
@@ -488,7 +488,7 @@ def _render_tab_db_kb() -> None:
         rows = loader()
         with st.expander(f"Table: `{table_name}` ({len(rows)} rows)", expanded=(table_name == "projects")):
             if rows:
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
             else:
                 st.info(f"Table `{table_name}` is currently empty.")
 
