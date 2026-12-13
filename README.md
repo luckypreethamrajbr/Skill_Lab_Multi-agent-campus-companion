@@ -118,3 +118,6 @@ To reset the SQLite database back to the 3 pre-seeded baseline records:
 ```powershell
 .\venv\Scripts\python.exe seed_data.py --reset
 ```
+.\venv\Scripts\activate
+.\venv\Scripts\streamlit.exe run app.py
+ctrl + c
