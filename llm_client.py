@@ -12,6 +12,8 @@ from dotenv import load_dotenv
 from google import genai
 from pydantic import BaseModel
 
+import mock_llm
+
 T = TypeVar("T", bound=BaseModel)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -36,9 +38,38 @@ class LLMClientError(RuntimeError):
     """Raised when all configured Gemini models fail to respond."""
 
 
+_ui_mock_mode = False
+
+
+def set_mock_mode(enabled: bool) -> None:
+    """Switch mock mode on or off from the UI."""
+    global _ui_mock_mode
+    _ui_mock_mode = bool(enabled)
+
+
+def mock_mode_forced() -> bool:
+    """True when the sidebar toggle is on or MOCK_MODE=true is set in .env."""
+    if _ui_mock_mode:
+        return True
+    load_dotenv(dotenv_path=ENV_PATH, override=True)
+    return (os.getenv("MOCK_MODE") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _mock_allowed_as_fallback() -> bool:
+    """Fall back to mock mode when every Gemini model fails (set MOCK_FALLBACK=false to disable)."""
+    return (os.getenv("MOCK_FALLBACK") or "true").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _mock_result(system_instruction: str, prompt: str, schema_model: type[T], reason: str):
+    data = mock_llm.mock_structured(system_instruction, prompt, schema_model.__name__)
+    parsed = schema_model.model_validate(data)
+    return parsed, mock_llm.MOCK_MODEL_NAME, [f"MOCK MODE: {reason}"]
+
+
 def _load_settings() -> tuple[str, str]:
     """Load GEMINI_API_KEY and GEMINI_MODEL from .env without hardcoding secrets."""
-    load_dotenv(dotenv_path=ENV_PATH, override=False)
+    # override=True so a key updated in .env takes effect without restarting Streamlit.
+    load_dotenv(dotenv_path=ENV_PATH, override=True)
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
     primary_model = (os.getenv("GEMINI_MODEL") or DEFAULT_PRIMARY_MODEL).strip()
     if not api_key:
@@ -153,7 +184,12 @@ def generate_structured(
         (parsed_model, model_used, attempt_notes)
     """
     global _cached_working_model
-    api_key, primary_model = _load_settings()
+    if mock_mode_forced():
+        return _mock_result(system_instruction, prompt, schema_model, "mock mode is switched on.")
+    try:
+        api_key, primary_model = _load_settings()
+    except LLMClientError:
+        return _mock_result(system_instruction, prompt, schema_model, "no GEMINI_API_KEY configured.")
     candidates = get_model_candidates()
     attempt_notes: list[str] = []
     errors: list[str] = []
@@ -198,6 +234,12 @@ def generate_structured(
             if _cached_working_model == model_name:
                 _cached_working_model = None
 
+    if _mock_allowed_as_fallback():
+        parsed, name, notes = _mock_result(
+            system_instruction, prompt, schema_model,
+            "all Gemini models failed, so a rule-based response was used.",
+        )
+        return parsed, name, attempt_notes + notes
     raise LLMClientError(
         "All configured Gemini models failed:\n- " + "\n- ".join(errors)
     )
@@ -253,8 +295,12 @@ def generate_text(
 
 def get_configured_model_info() -> dict[str, Any]:
     """Return safe runtime configuration metadata (never exposing raw API key)."""
-    api_key, primary_model = _load_settings()
+    try:
+        api_key, primary_model = _load_settings()
+    except LLMClientError:
+        api_key, primary_model = "", (os.getenv("GEMINI_MODEL") or DEFAULT_PRIMARY_MODEL)
     return {
+        "mock_mode": mock_mode_forced(),
         "api_key_configured": bool(api_key),
         "primary_model": primary_model,
         "fallback_chain": [primary_model, *[m for m in DEFAULT_FALLBACK_MODELS if m != primary_model]],
