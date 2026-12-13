@@ -24,6 +24,22 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+st.markdown(
+    """
+    <style>
+    .block-container {padding-top: 2.2rem; max-width: 1200px;}
+    div[data-testid="stMetric"] {background: rgba(127,127,127,0.08); border-radius: 12px; padding: 12px 16px;}
+    div[data-testid="stExpander"] {border-radius: 12px;}
+    .stTabs [data-baseweb="tab-list"] {gap: 6px;}
+    .stTabs [data-baseweb="tab"] {padding: 8px 14px; border-radius: 8px 8px 0 0;}
+    .mode-pill {display:inline-block; padding:4px 12px; border-radius:999px; font-size:0.85rem; font-weight:600;}
+    .mode-live {background: rgba(42,138,120,0.15); color:#2A8A78;}
+    .mode-mock {background: rgba(227,155,45,0.18); color:#B87512;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 TEST_PRESETS: dict[str, dict[str, Any]] = {
     "tc1": {
         "button_label": "Test Case 1: Successful Run (Hackathon)",
@@ -203,10 +219,21 @@ def _render_sidebar_static() -> None:
 def _render_sidebar_live() -> None:
     with st.sidebar:
         st.divider()
+        st.subheader("AI Mode")
+        mock_on = st.toggle(
+            "Mock mode (offline, rule-based)",
+            key="mock_mode_toggle",
+            help="Runs the full workflow without calling Gemini. Responses are rule-based and labelled MOCK-MODE.",
+        )
+        llm_client.set_mock_mode(mock_on)
+        st.caption(
+            "If every Gemini model fails, the app also falls back to mock mode automatically, "
+            "and the run is labelled MOCK-MODE."
+        )
         st.subheader("Gemini Configuration")
         try:
             cfg = llm_client.get_configured_model_info()
-            st.write(f"**API Key:** {'Configured' if cfg['api_key_configured'] else 'Missing'}")
+            st.write(f"**API Key:** {'Configured' if cfg['api_key_configured'] else 'Missing (mock mode will be used)'}")
             st.write(f"**Primary Model:** `{cfg['primary_model']}`")
             st.write(
                 f"**Active Model:** `{cfg['cached_working_model'] or 'Auto-resolve on run'}`"
@@ -515,7 +542,18 @@ def main() -> None:
     _init_session_defaults()
     _render_sidebar_static()
 
+    # Apply the sidebar toggle before any agent runs in this rerun.
+    llm_client.set_mock_mode(bool(st.session_state.get("mock_mode_toggle", False)))
+    cfg = llm_client.get_configured_model_info()
+    is_mock = cfg["mock_mode"] or not cfg["api_key_configured"]
+
     st.title("🎓 Multi-Agent Campus Companion")
+    mode_html = (
+        '<span class="mode-pill mode-mock">MOCK MODE · rule-based responses, no LLM</span>'
+        if is_mock
+        else f'<span class="mode-pill mode-live">LIVE · Google Gemini ({cfg["primary_model"]} + fallbacks)</span>'
+    )
+    st.markdown(mode_html, unsafe_allow_html=True)
     st.caption(
         "Orchestrated Planner -> Researcher -> Reviewer architecture grounded in local "
         "campus guides, SQLite persistence, and Google Gemini."
